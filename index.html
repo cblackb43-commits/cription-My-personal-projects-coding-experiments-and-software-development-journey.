@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Operation Shadow Zone</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background:#101713;
+  overflow:hidden;
+  font-family:Arial,sans-serif;
+  color:white;
+  touch-action:none;
+}
+canvas { display:block; width:100vw; height:100vh; }
+#hud {
+ position:absolute; top:15px; left:15px;
+ background:#0009; padding:12px; border-radius:10px;
+}
+#help {
+ position:absolute; bottom:15px; left:0; right:0;
+ text-align:center; color:white; font-size:13px;
+}
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div>OPERATION: SHADOW ZONE</div>
+  <div>Health: <span id="health">100</span></div>
+  <div>Score: <span id="score">0</span></div>
+  <div>Wave: <span id="wave">1</span></div>
+</div>
+
+<div id="help">
+  PC: WASD to move • Mouse to aim • Click to fire<br>
+  Mobile: Drag left side to move • Tap right side to fire
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+function resize() {
+ canvas.width = innerWidth;
+ canvas.height = innerHeight;
+}
+resize();
+window.addEventListener("resize", resize);
+
+const player = {
+ x: innerWidth/2,
+ y: innerHeight/2,
+ speed: 3,
+ health: 100,
+ radius: 15
+};
+
+let enemies = [];
+let bullets = [];
+let score = 0;
+let wave = 1;
+let keys = {};
+let mouse = {x:innerWidth/2,y:innerHeight/2};
+let firing = false;
+let gameOver = false;
+let lastSpawn = 0;
+let spawnDelay = 1600;
+
+window.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
+window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+canvas.addEventListener("mousemove",e=>{
+ mouse.x=e.clientX;
+ mouse.y=e.clientY;
+});
+
+canvas.addEventListener("mousedown",()=>firing=true);
+window.addEventListener("mouseup",()=>firing=false);
+
+let touchStart = null;
+canvas.addEventListener("touchstart",e=>{
+ e.preventDefault();
+ for(const t of e.changedTouches){
+  if(t.clientX < innerWidth/2){
+   touchStart={x:t.clientX,y:t.clientY};
+  } else {
+   firing=true;
+   mouse.x=t.clientX;
+   mouse.y=t.clientY;
+  }
+ }
+},{passive:false});
+
+canvas.addEventListener("touchmove",e=>{
+ e.preventDefault();
+ for(const t of e.changedTouches){
+  if(t.clientX < innerWidth/2 && touchStart){
+   player.x += (t.clientX-touchStart.x)*0.08;
+   player.y += (t.clientY-touchStart.y)*0.08;
+   touchStart={x:t.clientX,y:t.clientY};
+  } else {
+   mouse.x=t.clientX;
+   mouse.y=t.clientY;
+  }
+ }
+},{passive:false});
+
+canvas.addEventListener("touchend",()=> {
+ touchStart=null;
+ firing=false;
+});
+
+function spawnEnemy(){
+ const side=Math.floor(Math.random()*4);
+ let x,y;
+ if(side===0){x=0;y=Math.random()*canvas.height;}
+ else if(side===1){x=canvas.width;y=Math.random()*canvas.height;}
+ else if(side===2){x=Math.random()*canvas.width;y=0;}
+ else {x=Math.random()*canvas.width;y=canvas.height;}
+
+ enemies.push({x,y,hp:2,speed:0.8+wave*0.12,r:14});
+}
+
+function shoot(){
+ const dx=mouse.x-player.x;
+ const dy=mouse.y-player.y;
+ const d=Math.hypot(dx,dy)||1;
+
+ bullets.push({
+  x:player.x,
+  y:player.y,
+  vx:dx/d*8,
+  vy:dy/d*8,
+  life:55
+ });
+}
+
+let shootTimer=0;
+
+function update(){
+ if(gameOver)return;
+
+ let dx=0,dy=0;
+ if(keys["w"]||keys["arrowup"])dy--;
+ if(keys["s"]||keys["arrowdown"])dy++;
+ if(keys["a"]||keys["arrowleft"])dx--;
+ if(keys["d"]||keys["arrowright"])dx++;
+
+ const length=Math.hypot(dx,dy)||1;
+ player.x+=dx/length*player.speed;
+ player.y+=dy/length*player.speed;
+
+ player.x=Math.max(15,Math.min(canvas.width-15,player.x));
+ player.y=Math.max(15,Math.min(canvas.height-15,player.y));
+
+ if(firing && Date.now()-shootTimer>220){
+  shoot();
+  shootTimer=Date.now();
+ }
+
+ bullets.forEach(b=>{
+  b.x+=b.vx;
+  b.y+=b.vy;
+  b.life--;
+ });
+
+ bullets=bullets.filter(b=>b.life>0);
+
+ enemies.forEach(e=>{
+  const dx=player.x-e.x;
+  const dy=player.y-e.y;
+  const d=Math.hypot(dx,dy)||1;
+  e.x+=dx/d*e.speed;
+  e.y+=dy/d*e.speed;
+
+  if(d<player.radius+e.r){
+   player.health-=0.15;
+  }
+
+  bullets.forEach(b=>{
+   if(Math.hypot(b.x-e.x,b.y-e.y)<e.r+5 && e.hp>0){
+    e.hp=0;
+    b.life=0;
+    score+=10;
+   }
+  });
+ });
+
+ enemies=enemies.filter(e=>e.hp>0);
+
+ if(Date.now()-lastSpawn>spawnDelay){
+  spawnEnemy();
+  lastSpawn=Date.now();
+ }
+
+ if(score>=wave*100){
+  wave++;
+  spawnDelay=Math.max(500,spawnDelay-100);
+ }
+
+ document.getElementById("health").textContent=Math.max(0,Math.floor(player.health));
+ document.getElementById("score").textContent=score;
+ document.getElementById("wave").textContent=wave;
+
+ if(player.health<=0){
+  gameOver=true;
+ }
+}
+
+function draw(){
+ ctx.fillStyle="#18251d";
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ // Ground grid
+ ctx.strokeStyle="#293a30";
+ ctx.lineWidth=1;
+ for(let x=0;x<canvas.width;x+=45){
+  ctx.beginPath();ctx.moveTo(x,0);
+  ctx.lineTo(x,canvas.height);ctx.stroke();
+ }
+ for(let y=0;y<canvas.height;y+=45){
+  ctx.beginPath();ctx.moveTo(0,y);
+  ctx.lineTo(canvas.width,y);ctx.stroke();
+ }
+
+ // Obstacles
+ for(let i=0;i<8;i++){
+  const x=(i*173+80)%canvas.width;
+  const y=(i*117+100)%canvas.height;
+  ctx.fillStyle="#34483a";
+  ctx.fillRect(x,y,45,35);
+ }
+
+ // Energy projectiles
+ bullets.forEach(b=>{
+  ctx.fillStyle="#62eaff";
+  ctx.beginPath();
+  ctx.arc(b.x,b.y,5,0,Math.PI*2);
+  ctx.fill();
+ });
+
+ // Enemies
+ enemies.forEach(e=>{
+  ctx.fillStyle="#e84b55";
+  ctx.beginPath();
+  ctx.arc(e.x,e.y,e.r,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle="white";
+  ctx.fillRect(e.x-5,e.y-3,10,5);
+ });
+
+ // Player
+ ctx.save();
+ ctx.translate(player.x,player.y);
+ ctx.rotate(Math.atan2(mouse.y-player.y,mouse.x-player.x));
+
+ ctx.fillStyle="#54d68b";
+ ctx.beginPath();
+ ctx.arc(0,0,player.radius,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#a5fff0";
+ ctx.fillRect(5,-5,19,10);
+ ctx.restore();
+
+ // Game over
+ if(gameOver){
+  ctx.fillStyle="#000c";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.textAlign="center";
+  ctx.fillStyle="white";
+  ctx.font="bold 35px Arial";
+  ctx.fillText("MISSION FAILED",canvas.width/2,canvas.height/2);
+  ctx.font="20px Arial";
+  ctx.fillText("Final Score: "+score,canvas.width/2,canvas.height/2+40);
+  ctx.fillText("Refresh to play again",canvas.width/2,canvas.height/2+75);
+ }
+}
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
